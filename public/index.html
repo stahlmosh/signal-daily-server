@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Signal Daily</title>
+  <meta name="theme-color" content="#2338a8" />
+  <meta name="description" content="Game jams, engine releases, AI, tech channels and hardware deals. No ads, no fluff." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Signal Daily" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="preload" href="/fonts/bangers-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <h1 class="logo"><span>Signal</span> <span class="logo-b">Daily</span></h1>
+      <p class="updated" id="updated">Loading the latest issue…</p>
+    </div>
+    <p class="issue" id="issue"></p>
+    <div class="controls">
+      <button id="bell" class="icon-btn" type="button" aria-pressed="false" aria-label="Notify me when new stories arrive">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4l2-2zM10 21h4"/></svg>
+      </button>
+      <button id="refresh" class="pow" type="button" aria-label="Refresh now">
+        <span class="pow-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <svg class="pow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5"/></svg>
+        <span class="pow-label">Refresh now</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="views" id="nav" aria-label="Pages">
+    <button type="button" data-view="feed" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 16h5"/></svg><span>Feed</span></button>
+    <button type="button" data-view="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Calendar</span></button>
+    <button type="button" data-view="digest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg><span>Top 5</span></button>
+    <button type="button" data-view="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span><i class="dot" id="nav-dot" hidden></i></button>
+  </nav>
+
+  <div class="ptr" id="ptr" aria-hidden="true"><span>Pull to refresh</span></div>
+
+  <div class="page">
+    <!-- FEED -->
+    <section id="view-feed" class="view">
+      <section id="jams" class="squad" hidden aria-label="Biggest game jams right now">
+        <h2 class="squad-title">Jam squad</h2>
+        <div id="jam-strip" class="squad-row"></div>
+      </section>
+
+      <nav id="tabs" class="tabs" role="tablist" aria-label="Sections"></nav>
+
+      <div class="finder">
+        <label class="bubble-input">
+          <span class="sr">Filter stories</span>
+          <input id="search" type="search" placeholder="Filter: ddr5, blender, llm…" autocomplete="off" enterkeyhint="search" />
+        </label>
+        <div id="chips" class="chips"></div>
+      </div>
+
+      <div id="sources" class="sources" hidden></div>
+      <main id="feed" class="comic" aria-live="polite"></main>
+    </section>
+
+    <!-- CALENDAR -->
+    <section id="view-calendar" class="view" hidden>
+      <h2 class="view-title">Release calendar</h2>
+      <p class="view-sub">Launches, events, engine milestones and jam deadlines. Dates marked <b>Reported</b> come from news and can move.</p>
+      <div class="actions-row">
+        <a id="subscribe" class="btn" href="/api/calendar.ics">Add to phone calendar</a>
+      </div>
+      <div id="cal-filters" class="chips"></div>
+      <div id="cal" class="cal"></div>
+    </section>
+
+    <!-- DIGEST -->
+    <section id="view-digest" class="view" hidden>
+      <h2 class="view-title">Top 5 today</h2>
+      <p class="view-sub" id="digest-sub">The five stories worth your time, built at 7:00 and 19:00.</p>
+      <div class="actions-row">
+        <button id="digest-send" class="btn" type="button">Build and send now</button>
+      </div>
+      <div id="digest-history" class="chips"></div>
+      <div id="digest" class="digest"></div>
+    </section>
+
+    <!-- MORE -->
+    <section id="view-more" class="view" hidden>
+      <h2 class="view-title">More</h2>
+
+      <div class="card-block" id="server-card" hidden>
+        <h3>Server</h3>
+        <p class="muted-line">The app reads news from your own Signal Daily server.</p>
+        <input id="server-url" class="field" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="http://192.168.1.20:3000" aria-label="Server address" />
+        <div class="actions-row"><button id="server-save" class="btn" type="button">Save and connect</button></div>
+        <p id="server-msg" class="muted-line" role="status"></p>
+      </div>
+
+      <div class="card-block">
+        <h3>Alerts</h3>
+        <label class="row switch-row">
+          <span><b>Notify me</b><small>In the Android app: a daily reminder at 7:05 and 19:05 when your Top 5 is ready, plus a ping when a refresh finds new stories while the app is open. In a browser: pings only while the page is open.</small></span>
+          <span class="switch"><input type="checkbox" id="notify" /><span class="switch-box"><span class="switch-knob"></span></span></span>
+        </label>
+      </div>
+
+      <div class="card-block">
+        <h3>Install</h3>
+        <div id="install"></div>
+      </div>
+
+      <div class="card-block">
+        <h3>Digest and summaries</h3>
+        <div id="config"></div>
+      </div>
+
+      <div class="card-block">
+        <h3>Source health</h3>
+        <p id="health-sum" class="muted-line"></p>
+        <div id="health"></div>
+      </div>
+    </section>
+
+    <footer class="colophon">No ads. No trackers. Fresh pages at 7:00 and 19:00.</footer>
+  </div>
+
+  <div id="sfx" class="sfx" role="status" aria-live="polite" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
