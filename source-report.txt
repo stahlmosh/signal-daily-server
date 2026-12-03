@@ -1,0 +1,46 @@
+Signal Daily source check, 2026-12-03T13:22:30.685Z, Node v24.19.0
+
+== Direct reachability ==
+FAIL Reddit JSON: HTTP 403 in 373 ms
+FAIL Reddit RSS: HTTP 404 in 314 ms
+OK   Hacker News API: HTTP 200 in 1566 ms
+OK   itch.io: HTTP 200 in 418 ms
+OK   YouTube feed: HTTP 200 in 113 ms
+OK   GitHub API: HTTP 200 in 515 ms
+OK   Blender milestones: HTTP 200 in 359 ms
+OK   Gadgets 360 RSS: HTTP 200 in 743 ms
+
+== Sources ==
+OK   itch.io jams: 63 stories in 1896 ms
+       e.g. Decade Jam
+       e.g. Metroidvania Month Finale
+OK   Blender: 5 stories in 3585 ms
+       e.g. Blender 5.3 Release
+       e.g. Blender on Tablet: Path to Release
+OK   Godot: 12 stories in 1293 ms
+       e.g. Release candidate: Godot 4.8 RC 1
+       e.g. Dev snapshot: Godot 4.8 beta 5
+EMPTY Unreal Engine: 0 stories in 3878 ms
+OK   Hacker News: 10 stories in 1542 ms
+       e.g. Anatomy of an AI Kill Chain
+       e.g. Post Quantum WireGuard, WireGuard v2, ongoing AI discoveries, and so forth
+OK   Ars Technica: 4 stories in 160 ms
+       e.g. Amazon takes another shot at productivity software, this time with AI agents
+       e.g. Amazon says hackers' AI agents found and exploited 0-day with little human input
+OK   AI labs: 5 stories in 577 ms
+       e.g. Introducing MolmoWeb 2: Advancing open visual web agents with reinforcement learning
+       e.g. State of Open Source on Hugging Face: Fall 2026
+OK   Tech outlets: 124 stories in 2925 ms
+       e.g. AMD gives Ryzen 8000 lineup a second run with 7 new variants
+       e.g. Amazon just broke its own record for the largest launch contract in history
+       skipped: VideoCardz: HTTP 403 videocardz.com
+       skipped: Digit: HTTP 404 www.digit.in
+OK   YouTube channels: 36 stories in 4749 ms
+       e.g. AM4 vs. AM5, Is The Upgrade Worth It Yet? Gaming Benchmarks
+       e.g. The RTX 5090 is Back... And Cheaper?
+       skipped: der8auer: HTTP 404 www.youtube.com
+FAIL Reddit deals: r/buildapcsales: HTTP 429 www.reddit.com
+FAIL Reddit AI & hardware: r/LocalLLaMA: HTTP 429 www.reddit.com
+FAIL Reddit dev tools: r/godot: HTTP 429 www.reddit.com
+
+4 source group(s) returned nothing or failed.

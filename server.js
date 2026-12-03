@@ -1,4 +1,6 @@
 'use strict';
+console.log(`[boot] Node ${process.version}, PORT=${process.env.PORT || '(none, using 3000)'}, backup=${process.env.BACKUP_GITHUB_TOKEN ? 'set' : 'off'}, push=${process.env.FIREBASE_SERVICE_ACCOUNT ? 'set' : 'off'}`);
+process.on('unhandledRejection', (e) => console.error('[unhandled]', e && e.message ? e.message : e));
 const express = require('express');
 const path = require('path');
 const cron = require('node-cron');
@@ -260,7 +262,7 @@ cron.schedule('0 7,19 * * *', () => {
   scheduledRun().catch((e) => console.error('[scheduled] failed', e.message));
 });
 
-app.listen(PORT, async () => {
+app.listen(PORT, '0.0.0.0', async () => {
   console.log(`Signal Daily running -> http://localhost:${PORT}`);
   const rs = await backup.restore();
   if (rs.enabled) console.log('[backup] restored:', rs.restored.join(', ') || 'nothing (no backup yet or local data present)');
