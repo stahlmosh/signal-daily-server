@@ -18,6 +18,7 @@
   const CAP = window.Capacitor;
   const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
   const LN = NATIVE ? CAP.Plugins?.LocalNotifications : null;
+  const PN = NATIVE ? CAP.Plugins?.PushNotifications : null;
   const savedServer = (() => { try { return localStorage.getItem('sd-server') || ''; } catch { return ''; } })();
   window.SD_API = NATIVE ? savedServer.replace(/\/+$/, '') : '';
   const API = () => window.SD_API || '';
@@ -42,8 +43,8 @@
     }
   };
   const keyHeader = () => { const k = lsGet('sd-key'); return k ? { 'x-key': k } : {}; };
-  async function post(u) {
-    const r = await fetch(API() + u, { method: 'POST', headers: keyHeader() });
+  async function post(u, body) {
+    const r = await fetch(API() + u, { method: 'POST', headers: { ...keyHeader(), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     if (r.status === 401) { const e = new Error('locked'); e.locked = true; throw e; }
     return r.json();
   }
@@ -334,8 +335,10 @@
         ['Telegram digest', c.telegram, 'Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID'],
         ['Discord digest', c.discord, 'Set DISCORD_WEBHOOK_URL'],
         ['Claude summaries', c.aiSummaries, 'Set ANTHROPIC_API_KEY. Plain extracts are used until then'],
+        ['Phone push alerts', c.push, 'Set FIREBASE_SERVICE_ACCOUNT on the server' + (c.push ? '' : '. Until then the app uses local reminders')],
+        ['Backup to GitHub', c.backup, 'Set BACKUP_GITHUB_TOKEN and BACKUP_GITHUB_REPO' + (c.backupError ? '. Last error: ' + c.backupError : '')],
         ['GitHub token', c.githubToken, 'Optional, raises the API limit for release checks'],
-      ].map(([n, on, hint]) => `<div class="row"><span><b><i class="${on ? 'ok-dot' : 'no-dot'}"></i>${n}</b><small>${on ? 'On' : hint}</small></span></div>`).join('');
+      ].map(([n, on, hint]) => `<div class="row"><span><b><i class="${on ? 'ok-dot' : 'no-dot'}"></i>${n}</b><small>${on ? 'On' + (n === 'Phone push alerts' ? `, ${c.pushDevices || 0} phone${c.pushDevices === 1 ? '' : 's'} registered` : n === 'Backup to GitHub' && c.backupError ? '. Last error: ' + esc(c.backupError) : '') : hint}</small></span></div>`).join('');
       const entries = Object.entries(h.sources || {}).sort((a, b) => (a[1].ok - b[1].ok) || a[0].localeCompare(b[0]));
       const bad = entries.filter(([, v]) => !v.ok).length;
       $('#health-sum').textContent = entries.length ? `${entries.length - bad} of ${entries.length} sources answered on the last run${h.lastUpdated ? ', ' + ago(h.lastUpdated) : ''}.` : 'No refresh has run yet.';
@@ -409,6 +412,16 @@
     await LN.cancel({ notifications: DAILY.map((d) => ({ id: d.id })) }).catch(() => {});
     if (on) await LN.schedule({ notifications: DAILY.map((d) => ({ id: d.id, title: d.title, body: 'Your five stories are ready.', schedule: { on: { hour: d.hour, minute: d.minute }, allowWhileIdle: true }, extra: { go: 'digest' } })) });
   }
+  // real push when the server has Firebase set up, otherwise local reminders at 7:05 and 19:05
+  async function applyNative() {
+    if (!NATIVE || !stored()) return;
+    let cfg = {};
+    try { cfg = (await getJson('/api/health')).config || {}; } catch { /* offline */ }
+    if (cfg.push && PN) {
+      await scheduleDaily(false);
+      try { const p = await PN.requestPermissions(); if (p.receive === 'granted') await PN.register(); } catch { /* ignore */ }
+    } else await scheduleDaily(true);
+  }
   function syncBell() {
     const on = stored() && granted();
     $('#bell').setAttribute('aria-pressed', String(on));
@@ -423,10 +436,14 @@
     navigator.serviceWorker?.ready.then((r) => r.showNotification('Signal Daily', opts)).catch(() => safe(() => new Notification('Signal Daily', opts)));
   }
   async function setNotify(want) {
-    if (!want) { lsSet(KEY, '0'); await scheduleDaily(false); return syncBell(); }
+    if (!want) {
+      lsSet(KEY, '0'); await scheduleDaily(false);
+      const t = lsGet('sd-ptoken'); if (t) post('/api/push/unregister', { token: t }).catch(() => {});
+      return syncBell();
+    }
     if (NATIVE) {
       const r = await LN?.requestPermissions().catch(() => null);
-      if (r?.display === 'granted') { lsSet(KEY, '1'); await scheduleDaily(true); sfx('ON!', 'Top 5 alerts at 7:05 and 19:05'); }
+      if (r?.display === 'granted') { lsSet(KEY, '1'); await applyNative(); sfx('ON!', 'Alerts are on'); }
       else { lsSet(KEY, '0'); sfx('BLOCKED', 'Allow notifications in Android settings'); }
       return syncBell();
     }
@@ -607,6 +624,10 @@
     if (!savedServer) { say('Enter your server address to start. Example: http://192.168.1.20:3000'); location.hash = 'more'; }
     const App = CAP.Plugins?.App;
     App?.addListener('backButton', () => { if (state.view !== 'feed') location.hash = 'feed'; else App.exitApp(); });
+    PN?.addListener('registration', (t) => { lsSet('sd-ptoken', t.value); post('/api/push/register', { token: t.value }).catch(() => {}); });
+    PN?.addListener('pushNotificationActionPerformed', (n) => { location.hash = n.notification?.data?.go || 'digest'; });
+    PN?.addListener('pushNotificationReceived', (n) => { sfx('NEW!', n.body || n.title || ''); });
+    if (stored()) applyNative();
     LN?.addListener('localNotificationActionPerformed', (e) => { location.hash = e.notification?.extra?.go || 'feed'; });
     App?.addListener('appStateChange', (st) => { if (st.isActive) { load(); } });
   }

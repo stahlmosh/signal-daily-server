@@ -9,6 +9,8 @@ const crypto = require('crypto');
 const { refresh, loadStore, countByCategory } = require('./services/aggregator');
 const calendar = require('./services/calendar');
 const digest = require('./services/digest');
+const backup = require('./services/backup');
+const push = require('./services/push');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -41,6 +43,7 @@ app.post('/api/refresh', async (req, res) => {
     if (Date.now() - lastRefreshAt < 90 * 1000) return res.json({ ok: true, added: 0, throttled: true });
     refreshing = refresh();
     const r = await refreshing.finally(() => { refreshing = null; lastRefreshAt = Date.now(); });
+    backup.saveSoon();
     res.json({ ok: true, ...r });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -204,10 +207,24 @@ app.post('/api/digest/send', async (req, res) => {
   try {
     const d = digest.createDigest(loadStore());
     const sent = await digest.deliver(d);
-    res.json({ ok: true, digest: d, sent, channels: digest.channels() });
+    const pushed = await push.sendDigest(d);
+    if (pushed.errors.length) sent.errors.push(...pushed.errors);
+    backup.saveSoon();
+    res.json({ ok: true, digest: d, sent: { ...sent, push: pushed.sent }, channels: digest.channels() });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }
+});
+
+// the Android app registers its Firebase token here so the server can push the Top 5
+app.post('/api/push/register', (req, res) => {
+  try { push.register(req.body?.token); backup.saveSoon(); res.json({ ok: true, enabled: push.enabled() }); }
+  catch (e) { res.status(400).json({ ok: false, error: e.message }); }
+});
+app.post('/api/push/unregister', (req, res) => { try { push.drop(req.body?.token); backup.saveSoon(); } catch { /* ignore */ } res.json({ ok: true }); });
+app.post('/api/push/test', async (req, res) => {
+  const r = await push.send('Signal Daily', 'Test alert. Push notifications work.', { go: 'feed' });
+  res.json({ ok: true, enabled: push.enabled(), ...r });
 });
 
 app.get('/api/health', (req, res) => {
@@ -216,7 +233,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     lastUpdated,
     sources: sources || {},
-    config: { ...digest.channels(), aiSummaries: !!process.env.ANTHROPIC_API_KEY, locked: !!ACCESS_KEY, githubToken: !!process.env.GITHUB_TOKEN },
+    config: { ...digest.channels(), aiSummaries: !!process.env.ANTHROPIC_API_KEY, locked: !!ACCESS_KEY, githubToken: !!process.env.GITHUB_TOKEN, push: push.enabled(), pushDevices: push.count(), backup: backup.enabled(), backupError: backup.status().error },
   });
 });
 
@@ -224,6 +241,9 @@ async function scheduledRun() {
   const r = await refresh();
   const d = digest.createDigest(loadStore());
   const sent = await digest.deliver(d);
+  const pushed = await push.sendDigest(d);
+  if (pushed.sent || pushed.failed) console.log(`[scheduled] push: ${pushed.sent} sent, ${pushed.failed} failed`, pushed.errors.join('; '));
+  backup.saveSoon(5000);
   console.log(`[scheduled] +${r.added} new, ${r.total} total, digest ${d.id}`, sent.telegram || sent.discord ? `sent (${[sent.telegram && 'telegram', sent.discord && 'discord'].filter(Boolean).join(', ')})` : 'not pushed (no Telegram/Discord configured)', sent.errors.join('; '));
 }
 
@@ -242,12 +262,15 @@ cron.schedule('0 7,19 * * *', () => {
 
 app.listen(PORT, async () => {
   console.log(`Signal Daily running -> http://localhost:${PORT}`);
+  const rs = await backup.restore();
+  if (rs.enabled) console.log('[backup] restored:', rs.restored.join(', ') || 'nothing (no backup yet or local data present)');
   if (!loadStore().items.length) {
     console.log('[startup] feed empty, fetching...');
     try {
       const r = await refresh();
       console.log(`[startup] ${r.total} items`, r.counts);
       digest.createDigest(loadStore());
+      backup.saveSoon();
       Object.entries(r.sources).forEach(([k, v]) => console.log(`  ${v.ok ? 'ok  ' : 'FAIL'} ${k}`, v.ok ? v.count : v.error));
     } catch (e) {
       console.error('[startup] failed', e.message);

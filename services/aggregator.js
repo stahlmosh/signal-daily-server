@@ -1431,6 +1431,7 @@ async function refresh() {
 const util = { http, fetchJson, fetchText, stripHtml, truncate, normTitle };
 
 module.exports = {
+  FETCHERS,
   util,
   refresh,
   loadStore,
