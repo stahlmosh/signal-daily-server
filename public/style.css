@@ -291,3 +291,14 @@ svg { stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round
 
 .field { width: 100%; font: 700 16px var(--body); color: var(--ink); background: var(--paper); border: var(--line) solid var(--ink); padding: 11px 14px; min-height: 46px; box-shadow: 3px 3px 0 var(--ink); margin-bottom: 10px; }
 .card-block[hidden] { display: none; }
+
+.acts { position: absolute; top: 8px; right: 8px; z-index: 4; display: flex; gap: 6px; }
+.act { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; cursor: pointer; background: var(--paper); border: 3px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); }
+.act svg { width: 18px; height: 18px; }
+.act.on { background: var(--yellow); } .act.on svg { fill: var(--ink); }
+.act:active { transform: translate(2px, 2px); box-shadow: none; }
+.panel.read .head, .panel.read .text { opacity: .55; }
+.panel.read .art { filter: grayscale(.7); }
+.tag.watch { background: var(--yellow); color: var(--ink); border: 2px solid var(--ink); padding: 0 5px; }
+@media (max-width: 720px) { .panel:not(.splash) .head { padding-right: 84px; } .panel.splash .acts { top: 10px; } }
+.panel.splash .art { padding-top: 58px; }

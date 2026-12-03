@@ -17,7 +17,7 @@ app.disable('x-powered-by');
 app.use(express.json());
 // the Android app loads its pages locally and calls this server cross-origin
 app.use((req, res, next) => {
-  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' });
+  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Key' });
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -28,9 +28,19 @@ app.get('/api/feed', (req, res) => {
   res.json({ lastUpdated, total: items.length, counts: countByCategory(items), sources, items });
 });
 
+// optional lock: set ACCESS_KEY and the write endpoints (refresh, digest send) need it; reading the news stays open
+const ACCESS_KEY = process.env.ACCESS_KEY || '';
+app.post('/api/*splat', (req, res, next) => {
+  if (ACCESS_KEY && req.get('x-key') !== ACCESS_KEY) return res.status(401).json({ ok: false, error: 'locked' });
+  next();
+});
+let lastRefreshAt = 0, refreshing = null;
 app.post('/api/refresh', async (req, res) => {
   try {
-    const r = await refresh();
+    if (refreshing) { await refreshing; return res.json({ ok: true, added: 0, throttled: true }); }
+    if (Date.now() - lastRefreshAt < 90 * 1000) return res.json({ ok: true, added: 0, throttled: true });
+    refreshing = refresh();
+    const r = await refreshing.finally(() => { refreshing = null; lastRefreshAt = Date.now(); });
     res.json({ ok: true, ...r });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -206,7 +216,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     lastUpdated,
     sources: sources || {},
-    config: { ...digest.channels(), aiSummaries: !!process.env.ANTHROPIC_API_KEY, githubToken: !!process.env.GITHUB_TOKEN },
+    config: { ...digest.channels(), aiSummaries: !!process.env.ANTHROPIC_API_KEY, locked: !!ACCESS_KEY, githubToken: !!process.env.GITHUB_TOKEN },
   });
 });
 

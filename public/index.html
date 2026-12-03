@@ -109,6 +109,31 @@
       </div>
 
       <div class="card-block">
+        <h3>Mute</h3>
+        <p class="muted-line">Hide a source or any word. Pick a source from the list or type a word.</p>
+        <input id="mute-in" class="field" list="src-list" autocomplete="off" autocapitalize="off" placeholder="Source or word" aria-label="Source or word to mute" />
+        <datalist id="src-list"></datalist>
+        <div class="actions-row"><button id="mute-add" class="btn" type="button">Mute</button></div>
+        <div id="mute-list" class="chips"></div>
+      </div>
+
+      <div class="card-block">
+        <h3>Price watch</h3>
+        <p class="muted-line">Get a ping when a deal matches. Leave the price empty to watch any deal for the words.</p>
+        <input id="w-term" class="field" autocomplete="off" placeholder="Words, for example ddr5 32gb" aria-label="Words to watch for" />
+        <input id="w-max" class="field" type="number" inputmode="decimal" min="0" placeholder="Highest price (optional)" aria-label="Highest price" />
+        <div class="actions-row"><button id="watch-add" class="btn" type="button">Watch</button></div>
+        <div id="watch-list" class="chips"></div>
+      </div>
+
+      <div class="card-block">
+        <h3>Access key</h3>
+        <p class="muted-line">Only needed if your server is locked with an ACCESS_KEY. Without it, Refresh and Send are refused.</p>
+        <input id="key-in" class="field" type="password" autocomplete="off" placeholder="Access key" aria-label="Access key" />
+        <div class="actions-row"><button id="key-save" class="btn" type="button">Save key</button></div>
+      </div>
+
+      <div class="card-block">
         <h3>Install</h3>
         <div id="install"></div>
       </div>

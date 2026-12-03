@@ -21,12 +21,46 @@
   const savedServer = (() => { try { return localStorage.getItem('sd-server') || ''; } catch { return ''; } })();
   window.SD_API = NATIVE ? savedServer.replace(/\/+$/, '') : '';
   const API = () => window.SD_API || '';
-  const state = { items: [], counts: {}, sources: {}, tab: 'all', q: '', label: '', india: false, lastUpdated: null, intro: true, view: 'feed', calKind: 'all', digestId: null };
+  const state = { items: [], counts: {}, sources: {}, tab: 'all', q: '', label: '', india: false, lastUpdated: null, offline: null, savedOnly: false, intro: true, view: 'feed', calKind: 'all', digestId: null };
   const safe = (fn) => { try { return fn(); } catch { return null; } };
   const lsGet = (k) => safe(() => localStorage.getItem(k));
   const lsSet = (k, v) => safe(() => localStorage.setItem(k, v));
   const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const getJson = async (u) => { const r = await fetch(API() + u, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  // last good answer from the server is kept on the phone, so the app still shows something with no signal
+  const getJson = async (u) => {
+    try {
+      const r = await fetch(API() + u, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      lsSet('sd-c:' + u, JSON.stringify({ t: Date.now(), j }));
+      state.offline = null;
+      return j;
+    } catch (e) {
+      const c = safe(() => JSON.parse(lsGet('sd-c:' + u) || 'null'));
+      if (c && c.j) { state.offline = c.t; return c.j; }
+      throw e;
+    }
+  };
+  const keyHeader = () => { const k = lsGet('sd-key'); return k ? { 'x-key': k } : {}; };
+  async function post(u) {
+    const r = await fetch(API() + u, { method: 'POST', headers: keyHeader() });
+    if (r.status === 401) { const e = new Error('locked'); e.locked = true; throw e; }
+    return r.json();
+  }
+
+  /* ---------- personal settings kept on this device ---------- */
+  const prefs = Object.assign({ saved: [], read: [], muteWords: [], muteSources: [], watch: [], alerted: [] }, safe(() => JSON.parse(lsGet('sd-prefs') || '{}')) || {});
+  const savePrefs = () => { prefs.read = prefs.read.slice(-600); prefs.alerted = prefs.alerted.slice(-300); lsSet('sd-prefs', JSON.stringify(prefs)); };
+  const isSaved = (id) => prefs.saved.some((x) => x.id === id);
+  const priceNum = (p) => { const m = String(p || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
+  const hayOf = (it) => `${it.title} ${it.summary || ''}`.toLowerCase();
+  const muted = (it) => prefs.muteSources.includes(it.source) || prefs.muteWords.some((w) => hayOf(it).includes(w));
+  const watchHit = (it) => it.category === 'hardware-prices' && prefs.watch.find((w) => {
+    const terms = w.term.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.every((t) => hayOf(it).includes(t))) return false;
+    if (w.max) { const n = priceNum(it.meta?.price); if (n == null || n > w.max) return false; }
+    return true;
+  });
   state.india = lsGet('sd-india') === '1';
 
   function ago(iso) {
@@ -102,11 +136,16 @@
     const extra = [`<span class="tag src">${esc(it.source)}</span>`, `<span class="tag">${esc(ago(it.publishedAt))}</span>`];
     if (m.label) extra.push(`<span class="tag lab ${esc(m.label)}">${esc(m.label)}</span>`);
     if (m.region === 'IN') extra.push('<span class="tag in">India</span>');
+    const w = watchHit(it);
+    if (w) extra.unshift(`<span class="tag watch">Watching: ${esc(w.term)}</span>`);
     if (m.also?.length) extra.push(`<span class="tag alt">Also: ${esc(m.also.slice(0, 3).join(', '))}</span>`);
     if (m.comments) extra.push(`<span class="tag alt">${m.comments} comments</span>`);
     const thread = m.hn || (m.thread && m.thread !== it.url ? m.thread : null);
     if (thread) extra.push(`<span class="tag alt" data-hn="${esc(thread)}">${m.hn ? 'HN thread' : 'Reddit thread'}</span>`);
-    return `<a class="panel ${size}" data-cat="${esc(it.category)}" style="--i:${Math.min(i, 12)}" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
+    const sv = isSaved(it.id);
+    const acts = `<div class="acts"><button class="act${sv ? ' on' : ''}" type="button" data-save="${esc(it.id)}" aria-pressed="${sv}" aria-label="${sv ? 'Remove from saved' : 'Save story'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-4-5 4z"/></svg></button><button class="act" type="button" data-share="${esc(it.id)}" aria-label="Share story"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></svg></button></div>`;
+    return `<a class="panel ${size}${prefs.read.includes(it.id) ? ' read' : ''}" data-id="${esc(it.id)}" data-cat="${esc(it.category)}" style="--i:${Math.min(i, 12)}" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
+      ${acts}
       ${art(it)}
       <div class="body">
         <h2 class="head">${esc(it.title)}</h2>
@@ -117,6 +156,7 @@
   }
 
   const matches = (it) => {
+    if (muted(it)) return false;
     if (state.tab !== 'all' && it.category !== state.tab) return false;
     if (state.india && it.meta?.region !== 'IN') return false;
     if (state.label && it.meta?.label !== state.label) return false;
@@ -126,12 +166,15 @@
   };
 
   function renderFeed() {
-    const list = state.items.filter(matches);
+    const qOk = (it) => !state.q || state.q.toLowerCase().split(/\s+/).filter(Boolean).every((t) => hayOf(it).includes(t));
+    const list = state.savedOnly ? prefs.saved.filter(qOk) : state.items.filter(matches);
     const feed = $('#feed');
     if (!list.length) {
       feed.className = 'comic';
       const why = state.india ? 'No India stories in this section yet. Turn off the India filter to see everything.' : 'Clear the filter or try another section.';
-      feed.innerHTML = state.items.length
+      feed.innerHTML = state.savedOnly
+        ? `<div class="empty"><b>Nothing saved</b>Tap the bookmark on any story to keep it here.</div>`
+        : state.items.length
         ? `<div class="empty"><b>Nothing here</b>${why}</div>`
         : `<div class="empty"><b>Blank page</b>No stories yet. Press Refresh to pull today's issue.</div>`;
       return;
@@ -144,7 +187,7 @@
 
   function renderTabs() {
     $('#tabs').innerHTML = TABS.map((t) => {
-      const n = t.id === 'all' ? state.items.length : state.counts[t.id] || 0;
+      const n = state.items.filter((i) => !muted(i) && (t.id === 'all' || i.category === t.id)).length;
       return `<button class="tab" role="tab" data-tab="${t.id}" aria-selected="${state.tab === t.id}">${esc(t.label)}<span class="n">${n}</span></button>`;
     }).join('');
   }
@@ -152,6 +195,7 @@
     const present = new Set(state.items.map((i) => i.meta?.label).filter(Boolean));
     const hasIn = state.items.some((i) => i.meta?.region === 'IN');
     $('#chips').innerHTML =
+      `<button class="chip${state.savedOnly ? ' on' : ''}" data-saved type="button" aria-pressed="${state.savedOnly}">Saved (${prefs.saved.length})</button>` +
       (hasIn || state.india ? `<button class="chip india${state.india ? ' on' : ''}" data-india type="button" aria-pressed="${state.india}">India</button>` : '') +
       LABELS.filter((l) => present.has(l)).map((l) => `<button class="chip${state.label === l ? ' on' : ''}" data-label="${l}" type="button">${l}</button>`).join('') +
       CHIPS.map((c) => `<button class="chip${state.q.toLowerCase() === c.toLowerCase() ? ' on' : ''}" data-chip="${c}" type="button">${c}</button>`).join('');
@@ -169,7 +213,7 @@
     const d = new Date();
     const day = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5);
     $('#issue').textContent = `Issue #${day}, ${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`;
-    $('#updated').textContent = state.lastUpdated ? `Updated ${ago(state.lastUpdated)}` : 'No issue printed yet';
+    $('#updated').textContent = state.offline ? `Offline. Saved copy from ${ago(new Date(state.offline).toISOString())}` : state.lastUpdated ? `Updated ${ago(state.lastUpdated)}` : 'No issue printed yet';
   }
   const badSources = () => Object.entries(state.sources || {}).filter(([, v]) => !v.ok || (v.failStreak || 0) > 0);
   function renderSources() {
@@ -184,7 +228,7 @@
       ' <a href="#more"><b>Source health</b></a>';
     $('#nav-dot').hidden = !bad.length;
   }
-  function renderAll() { renderHeader(); renderJams(); renderTabs(); renderChips(); renderSources(); renderFeed(); }
+  function renderAll() { renderHeader(); renderJams(); renderTabs(); renderChips(); renderSources(); renderFeed(); checkWatch(); }
 
   async function load() {
     try {
@@ -282,7 +326,7 @@
   }
   const ymd = (iso) => (iso ? ago(iso) : 'never');
   async function renderMore() {
-    renderInstall();
+    renderInstall(); renderPrefs();
     try {
       const h = await getJson('/api/health');
       const c = h.config || {};
@@ -339,14 +383,15 @@
     if (btn.disabled) return;
     btn.disabled = true; btn.classList.add('loading'); label.textContent = 'Printing…';
     try {
-      const j = await (await fetch(API() + '/api/refresh', { method: 'POST' })).json();
+      const j = await post('/api/refresh');
       if (!j.ok) throw new Error(j.error || 'refresh failed');
       await load();
       if (state.view !== 'feed') show(state.view, false);
       const failed = Object.values(j.sources || {}).filter((v) => !v.ok).length;
       if (j.added) { sfx('KA-POW!', `${j.added} new ${j.added === 1 ? 'story' : 'stories'}`); notifyNew(j); }
       else sfx('ZZZ…', failed ? `Nothing new, ${failed} source${failed > 1 ? 's' : ''} did not answer` : 'Nothing new yet');
-    } catch {
+    } catch (e) {
+      if (e.locked) sfx('LOCKED', 'Enter the access key in More'); else
       sfx('OOF!', 'Refresh failed. Is the server running?');
     } finally {
       btn.disabled = false; btn.classList.remove('loading'); label.textContent = 'Refresh now';
@@ -428,6 +473,7 @@
   /* ---------- wiring ---------- */
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; state.tab = b.dataset.tab; renderTabs(); renderFeed(); });
   $('#chips').addEventListener('click', (e) => {
+    if (e.target.closest('[data-saved]')) state.savedOnly = !state.savedOnly;
     if (e.target.closest('[data-india]')) { state.india = !state.india; lsSet('sd-india', state.india ? '1' : '0'); }
     const l = e.target.closest('[data-label]'); if (l) state.label = state.label === l.dataset.label ? '' : l.dataset.label;
     const b = e.target.closest('[data-chip]');
@@ -447,14 +493,14 @@
   $('#digest-send').addEventListener('click', async () => {
     const btn = $('#digest-send'); btn.disabled = true;
     try {
-      const j = await (await fetch(API() + '/api/digest/send', { method: 'POST' })).json();
+      const j = await post('/api/digest/send');
       if (!j.ok) throw new Error(j.error);
       const s = j.sent || {};
       const to = [s.telegram && 'Telegram', s.discord && 'Discord'].filter(Boolean);
       sfx(to.length ? 'SENT!' : 'BUILT!', to.length ? 'Sent to ' + to.join(' and ') : 'Not pushed anywhere. Set up Telegram or Discord in More');
       if (s.errors?.length) sfx('OOF!', s.errors[0]);
       state.digestId = null; await renderDigest();
-    } catch { sfx('OOF!', 'Could not build the digest'); }
+    } catch (e) { sfx('OOF!', e.locked ? 'Enter the access key in More' : 'Could not build the digest'); }
     finally { btn.disabled = false; }
   });
   const toArt = (e) => {
@@ -471,6 +517,71 @@
     const t = e.target.closest('[data-hn]'); if (!t) return;
     e.preventDefault(); window.open(t.dataset.hn, '_blank', 'noopener');
   });
+
+  /* ---------- save, share, read marks, price watch ---------- */
+  const findItem = (id) => state.items.find((i) => i.id === id) || prefs.saved.find((i) => i.id === id);
+  function toggleSave(id) {
+    const it = findItem(id); if (!it) return;
+    if (isSaved(id)) prefs.saved = prefs.saved.filter((x) => x.id !== id); else prefs.saved.unshift(it);
+    savePrefs(); renderChips();
+    if (state.savedOnly) return renderFeed();
+    document.querySelectorAll(`[data-save="${CSS.escape(id)}"]`).forEach((b) => { const on = isSaved(id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    sfx(isSaved(id) ? 'SAVED!' : 'REMOVED', '');
+  }
+  async function share(id) {
+    const it = findItem(id); if (!it) return;
+    try {
+      if (navigator.share) return await navigator.share({ title: it.title, url: it.url });
+      await navigator.clipboard.writeText(it.url); sfx('COPIED!', 'Link is on your clipboard');
+    } catch { /* cancelled */ }
+  }
+  function ping(body) {
+    if (!stored() || !granted()) return;
+    if (NATIVE) return LN?.schedule({ notifications: [{ id: 710 + Math.floor(Math.random() * 80), title: 'Price watch', body, schedule: { at: new Date(Date.now() + 400) } }] }).catch(() => {});
+    navigator.serviceWorker?.ready.then((r) => r.showNotification('Price watch', { body, icon: '/icon-192.png' })).catch(() => {});
+  }
+  function checkWatch() {
+    if (!prefs.watch.length) return;
+    const hits = state.items.filter((i) => !prefs.alerted.includes(i.id) && !muted(i) && watchHit(i));
+    if (!hits.length) return;
+    hits.forEach((i) => prefs.alerted.push(i.id)); savePrefs();
+    hits.slice(0, 3).forEach((i) => ping(`${i.meta?.price ? i.meta.price + ': ' : ''}${i.title}`));
+  }
+  $('#feed').addEventListener('click', (e) => {
+    const sv = e.target.closest('[data-save]'); if (sv) { e.preventDefault(); return toggleSave(sv.dataset.save); }
+    const sh = e.target.closest('[data-share]'); if (sh) { e.preventDefault(); return share(sh.dataset.share); }
+    const p = e.target.closest('.panel');
+    if (p && !prefs.read.includes(p.dataset.id)) { prefs.read.push(p.dataset.id); savePrefs(); p.classList.add('read'); }
+  });
+  const addTo = (list, v) => { v = v.trim(); if (v && !prefs[list].includes(v)) prefs[list].push(v); };
+  function renderPrefs() {
+    $('#src-list').innerHTML = [...new Set(state.items.map((i) => i.source))].sort().map((s) => `<option value="${esc(s)}">`).join('');
+    $('#mute-list').innerHTML = [...prefs.muteSources.map((v) => ['muteSources', v]), ...prefs.muteWords.map((v) => ['muteWords', v])]
+      .map(([l, v]) => `<button class="chip on" type="button" data-unmute="${l}" data-v="${esc(v)}">${esc(v)} &times;</button>`).join('') || '<span class="muted-line">Nothing muted.</span>';
+    $('#watch-list').innerHTML = prefs.watch.map((w, i) => `<button class="chip on" type="button" data-unwatch="${i}">${esc(w.term)}${w.max ? ' under ' + w.max : ''} &times;</button>`).join('') || '<span class="muted-line">Nothing watched.</span>';
+    $('#key-in').value = lsGet('sd-key') || '';
+  }
+  $('#mute-add').addEventListener('click', () => {
+    const v = $('#mute-in').value.trim(); if (!v) return;
+    if (state.items.some((i) => i.source === v)) addTo('muteSources', v); else addTo('muteWords', v.toLowerCase());
+    $('#mute-in').value = ''; savePrefs(); renderPrefs(); renderAll();
+  });
+  $('#mute-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unmute]'); if (!b) return;
+    prefs[b.dataset.unmute] = prefs[b.dataset.unmute].filter((x) => x !== b.dataset.v);
+    savePrefs(); renderPrefs(); renderAll();
+  });
+  $('#watch-add').addEventListener('click', () => {
+    const term = $('#w-term').value.trim(), max = parseFloat($('#w-max').value);
+    if (!term) return;
+    prefs.watch.push({ term, max: max > 0 ? max : 0 });
+    $('#w-term').value = ''; $('#w-max').value = ''; savePrefs(); renderPrefs(); renderAll();
+  });
+  $('#watch-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unwatch]'); if (!b) return;
+    prefs.watch.splice(+b.dataset.unwatch, 1); savePrefs(); renderPrefs(); renderAll();
+  });
+  $('#key-save').addEventListener('click', () => { lsSet('sd-key', $('#key-in').value.trim()); sfx('SAVED!', 'Access key stored on this device'); });
 
   /* ---------- Android app: server address, back button, notification taps ---------- */
   function initNative() {
